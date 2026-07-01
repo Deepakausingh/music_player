@@ -1,0 +1,1009 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full select-none">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aura - Cinematic Folder Audio Player</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Helvetica Neue"', 'Helvetica', 'Arial', 'sans-serif'],
+                    },
+                    colors: {
+                        netflix: {
+                            black: '#000000',
+                            gray: '#141414',
+                            red: '#E50914',
+                            redHover: '#B80710',
+                            textMuted: '#808080'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #000000;
+            font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+            overflow: hidden;
+        }
+        
+        /* Premium custom range sliders styling */
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #E50914;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(229, 9, 20, 0.8);
+        }
+
+        /* Ambient glass blur panels for side list drawers */
+        .drawer-blur {
+            backdrop-filter: blur(30px);
+            -webkit-backdrop-filter: blur(30px);
+            background-color: rgba(10, 10, 10, 0.75);
+            border-left: 1px solid rgba(255, 255, 255, 0.05);
+        }
+
+        /* Custom scrollbar utility */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        #volume-radial-indicator {
+            transition: stroke-dashoffset 0.15s ease-out, stroke 0.3s ease;
+        }
+    </style>
+</head>
+<body class="text-white h-screen w-screen relative flex items-center justify-center">
+
+    <!-- 20% Blurred Fullscreen Background Image Wrapper -->
+    <div id="fullscreen-bg-blur" class="absolute inset-0 w-full h-full bg-cover bg-center transition-all duration-700 ease-in-out pointer-events-none z-0 scale-105" style="filter: blur(20px); opacity: 0.35;"></div>
+
+    <!-- Background Canvas for Cinematic Aura Visualizations -->
+    <canvas id="visualizer-canvas" class="absolute inset-0 w-full h-full object-cover pointer-events-none opacity-45 z-10"></canvas>
+
+    <!-- Hidden folder and file trigger inputs -->
+    <input id="folder-loader" type="file" webkitdirectory directory multiple class="hidden" onchange="loadFilesFromSource(event)" />
+    <input id="file-loader" type="file" multiple accept="audio/*" class="hidden" onchange="loadFilesFromSource(event)" />
+
+    <!-- Main Player Container (Faithful to layout dimensions of image_cc7a3a.png) -->
+    <div id="player-container" class="absolute inset-0 flex flex-col justify-between p-8 z-20 w-full h-full select-none pointer-events-none">
+
+        <!-- Header Actions Row -->
+        <header class="flex items-center justify-between w-full pointer-events-auto">
+            <!-- Source Folder Badge Indicator -->
+            <div id="active-source-badge" class="bg-white/5 border border-white/10 rounded-full px-4 py-1.5 text-xs text-zinc-400 font-medium tracking-wide flex items-center gap-2 transition-all duration-300 opacity-0 transform -translate-y-4">
+                <span class="w-2 h-2 rounded-full bg-netflix-red animate-pulse"></span>
+                <span id="badge-title">Local Playlist</span>
+            </div>
+
+            <div class="flex items-center gap-4 ml-auto">
+                <!-- Sliding menu playlist drawer toggler -->
+                <button onclick="togglePlaylistDrawer()" class="px-4 py-2 text-xs font-semibold bg-white/10 hover:bg-white/20 border border-white/10 hover:border-white/25 rounded-full transition-all flex items-center gap-2">
+                    <svg class="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" /></svg>
+                    <span>Browse Songs</span>
+                </button>
+
+                <!-- Floating Circular Volume Node matching image_cc7a3a.png perfectly with radial progress -->
+                <div class="relative group">
+                    <button id="volume-button-circle" onclick="toggleMuteState()" class="w-20 h-20 rounded-full flex items-center justify-center transition-all bg-black/40 shadow-lg relative overflow-visible border-0">
+                        <!-- Custom Circular SVG Radial Border Indicator -->
+                        <svg class="absolute inset-0 w-full h-full -rotate-90 pointer-events-none scale-[1.03]" viewBox="0 0 100 100">
+                            <!-- Background track ring -->
+                            <circle cx="50" cy="50" r="45" stroke="rgba(255, 255, 255, 0.15)" stroke-width="3" fill="transparent" />
+                            <!-- Active progress tracker ring (Circumference: 2 * PI * 45 ≈ 282.7) -->
+                            <circle id="volume-radial-indicator" cx="50" cy="50" r="45" stroke="#E50914" stroke-width="4.5" stroke-dasharray="282.7" stroke-dashoffset="56.5" fill="transparent" stroke-linecap="round" />
+                        </svg>
+                        
+                        <!-- Inner Container for Speaker / Blur Percent Layer (Restricted inside the radial border) -->
+                        <div id="volume-inner-content" class="absolute inset-[6px] flex items-center justify-center rounded-full transition-all duration-300">
+                            <!-- Core speaker icon -->
+                            <svg id="volume-icon" class="w-7 h-7 text-white transition-all duration-300 relative z-10" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                            </svg>
+                            <!-- Blur percentage overlay display -->
+                            <span id="volume-percentage-text" class="absolute font-mono text-sm font-extrabold text-white opacity-0 transition-opacity duration-300 z-10">80%</span>
+                        </div>
+                    </button>
+                    <!-- Expandable volume hovering slider element -->
+                    <div class="absolute right-0 top-22 bg-black/90 border border-white/10 p-3 rounded-xl hidden group-hover:flex flex-col items-center shadow-2xl transition-all duration-300 z-50">
+                        <input id="volume-range" type="range" min="0" max="100" value="80" class="h-24 w-5 accent-netflix-red" style="writing-mode: vertical-lr; direction: rtl;" oninput="updateVolume(this.value)">
+                        <span id="volume-val-tooltip" class="text-[10px] mt-2 font-mono text-zinc-400">80%</span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Center Aesthetic Track Meta Deck -->
+        <main class="flex flex-col items-start justify-center max-w-2xl mx-auto md:mx-16 my-auto text-left transition-all duration-500">
+            <!-- Dynamic Generated Album Art Thumbnail Container -->
+            <div id="central-art-preview" class="w-40 h-40 md:w-48 md:h-48 bg-zinc-900 rounded-2xl shadow-2xl mb-8 relative overflow-hidden hidden border border-white/10 transform transition-transform duration-500 hover:scale-105 pointer-events-auto">
+                <div id="art-bg-layer" class="absolute inset-0 bg-cover bg-center"></div>
+                <div class="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent"></div>
+            </div>
+
+            <!-- Exact typographic headers aligning with image_cc7a3a.png -->
+            <h1 id="main-status-header" class="text-white text-5xl md:text-7xl font-extrabold mb-4 leading-none">No Audio Loaded</h1>
+            
+            <!-- Content & Hotkeys details -->
+            <p id="main-status-desc" class="text-zinc-400 text-sm md:text-lg leading-relaxed max-w-xl">
+                Streaming from folder directory. Use <strong class="text-white font-bold cursor-pointer underline pointer-events-auto" onclick="triggerFolderSelect()">Ctrl + O</strong> to load a folder. Use spacebar to play or pause. Use arrow keys to seek and adjust volume. Press 'F' for Fullscreen. Skip tracks using <strong class="text-white font-bold">Ctrl + Arrows</strong>.
+            </p>
+
+            <!-- Embedded metadata detail tags panel -->
+            <div id="meta-details-grid" class="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 opacity-0 transform translate-y-4 transition-all duration-500 hidden max-w-2xl pointer-events-auto text-xs text-zinc-400 font-medium">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">Singer:</span>
+                    <span id="meta-singer" class="text-white truncate">Unknown</span>
+                </div>
+                <span class="text-zinc-700 font-bold select-none">•</span>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">Album:</span>
+                    <span id="meta-album" class="text-white truncate">Unknown</span>
+                </div>
+                <span class="text-zinc-700 font-bold select-none">•</span>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">Genre:</span>
+                    <span id="meta-genre" class="text-white truncate">Unknown</span>
+                </div>
+                <span class="text-zinc-700 font-bold select-none">•</span>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-bold">Year:</span>
+                    <span id="meta-year" class="text-white truncate">N/A</span>
+                </div>
+            </div>
+        </main>
+
+        <!-- Play and Progress Footer timeline layout matching image_cc7a3a.png -->
+        <footer class="w-full flex flex-col gap-4 py-4 pointer-events-auto">
+            <!-- Navigation Progress Timeline bar -->
+            <div class="w-full flex items-center justify-between gap-6">
+                <span id="timeline-time-current" class="text-xs font-mono text-zinc-400 w-10 text-right">0:00</span>
+                <div id="timeline-bar-bg" class="relative flex-1 h-1 bg-zinc-800 rounded-full cursor-pointer group hover:h-1.5 transition-all" onclick="seekAudio(event)">
+                    <div id="timeline-progress" class="absolute left-0 top-0 h-full w-[0%] bg-netflix-red rounded-full transition-all duration-300"></div>
+                    <div id="timeline-scrubber" class="absolute top-1/2 left-[0%] -translate-y-1/2 -translate-x-1/2 w-3 h-3 bg-white rounded-full shadow-lg opacity-0 group-hover:opacity-100 transition-all border border-netflix-red"></div>
+                </div>
+                <span id="timeline-time-total" class="text-xs font-mono text-zinc-400 w-10">0:00</span>
+            </div>
+
+            <!-- Playback Controls deck featuring Mobile/PC supportive skip triggers -->
+            <div class="w-full flex items-center justify-between">
+                <!-- Empty spacer to align visual center balancing with image spec -->
+                <div class="w-12 h-12 hidden md:block"></div>
+
+                <!-- Combined playback deck controller group -->
+                <div class="flex items-center justify-center gap-5 mx-auto">
+                    <!-- Previous Track Button -->
+                    <button id="prev-btn" onclick="playPreviousTrack()" class="w-12 h-12 rounded-full border border-white/20 hover:border-white hover:bg-white/10 flex items-center justify-center transition-all bg-black/40 shadow-md" title="Previous Track (Ctrl + Left)">
+                        <svg class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M6 6h2v12H6zm3.5 6L18 18V6z"/>
+                        </svg>
+                    </button>
+
+                    <!-- Circular Playback trigger (Increased to w-20 h-20 for cinematic balance) -->
+                    <button id="master-play-btn" onclick="togglePlayState()" class="w-20 h-20 rounded-full border border-white/30 hover:border-white hover:bg-white/10 flex items-center justify-center transition-all bg-black/40 flex-shrink-0 shadow-xl">
+                        <svg id="master-play-icon" class="w-9 h-9 text-white ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                    </button>
+
+                    <!-- Next Track Button -->
+                    <button id="next-btn" onclick="playNextTrack()" class="w-12 h-12 rounded-full border border-white/20 hover:border-white hover:bg-white/10 flex items-center justify-center transition-all bg-black/40 shadow-md" title="Next Track (Ctrl + Right)">
+                        <svg class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24">
+                            <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6z"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Additional side alignment node for spatial equality -->
+                <div class="w-12 h-12 hidden md:block"></div>
+            </div>
+        </footer>
+
+    </div>
+
+    <!-- Sliding Sidebar Library Drawer (Netflix Episode card grid design) -->
+    <div id="playlist-drawer" class="fixed right-0 top-0 h-full w-full max-w-md drawer-blur transform translate-x-full transition-transform duration-500 ease-out z-50 shadow-2xl flex flex-col justify-between">
+        
+        <!-- Playlist sidebar header metadata controls -->
+        <div class="p-6 border-b border-white/5 flex items-center justify-between">
+            <div>
+                <h3 class="text-lg font-bold tracking-wide">Audio Library</h3>
+                <p id="loaded-count-label" class="text-xs text-netflix-textMuted mt-0.5">0 tracks loaded</p>
+            </div>
+            <button onclick="togglePlaylistDrawer()" class="p-2 hover:bg-white/5 rounded-full transition-colors">
+                <svg class="w-5 h-5 text-zinc-400 hover:text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+            </button>
+        </div>
+
+        <!-- Scrollable tracks catalog list container -->
+        <div id="playlist-queue" class="flex-1 overflow-y-auto p-6 space-y-4 no-scrollbar">
+            <!-- Fallback empty container -->
+            <div id="queue-empty-state" class="h-full flex flex-col items-center justify-center text-center space-y-4 py-20">
+                <div id="loading-spinner-container" class="w-16 h-16 rounded-full bg-white/5 flex items-center justify-center border border-white/10 text-zinc-500">
+                    <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zM9 10l12-3" /></svg>
+                </div>
+                <div>
+                    <h4 id="empty-state-title" class="text-sm font-semibold">Library is Empty</h4>
+                    <p id="empty-state-desc" class="text-xs text-netflix-textMuted max-w-xs mt-1">Select folders or import discrete audio tracks from storage to build your active audio list.</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Drawer bottom imports controllers bar -->
+        <div class="p-6 bg-black/80 border-t border-white/5 space-y-3">
+            <button onclick="triggerFolderSelect()" class="w-full py-3 bg-netflix-red hover:bg-netflix-redHover text-white font-bold text-sm tracking-wide rounded-lg transition-colors flex items-center justify-center gap-2">
+                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" /></svg>
+                <span>Upload Music Folder</span>
+            </button>
+            <button onclick="triggerFileSelect()" class="w-full py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white font-semibold text-xs rounded-lg transition-colors flex items-center justify-center gap-2">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" /></svg>
+                <span>Add Individual Files</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Hotkeys Toast OSD panel -->
+    <div id="media-osd" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 px-6 py-4 bg-black/85 backdrop-blur-md rounded-2xl border border-white/10 text-white font-bold text-center pointer-events-none z-50 transition-all duration-300 opacity-0 scale-75">
+        <span id="osd-text">OSD active</span>
+    </div>
+
+    <script>
+        // Core tracking state indices
+        let trackList = [];
+        let currentTrackIndex = -1;
+        let isPlaying = false;
+        let isMuted = false;
+        let volumeLevel = 0.8; // Default 80%
+        let isDrawerOpen = false;
+        let volumeFeedbackTimeout = null; // Timeout for inline percentage transition feedback
+
+        // System Audio objects
+        const audio = new Audio();
+        audio.crossOrigin = "anonymous";
+        let audioCtx = null;
+        let audioSourceNode = null;
+        let analyserNode = null;
+
+        // Interface DOM selectors
+        const canvas = document.getElementById('visualizer-canvas');
+        const ctx = canvas.getContext('2d');
+        const masterPlayIcon = document.getElementById('master-play-icon');
+        const timelineTimeCurrent = document.getElementById('timeline-time-current');
+        const timelineTimeTotal = document.getElementById('timeline-time-total');
+        const timelineProgress = document.getElementById('timeline-progress');
+        const timelineScrubber = document.getElementById('timeline-scrubber');
+        const mainStatusHeader = document.getElementById('main-status-header');
+        const mainStatusDesc = document.getElementById('main-status-desc');
+        const centralArtPreview = document.getElementById('central-art-preview');
+        const artBgLayer = document.getElementById('art-bg-layer');
+        const fullscreenBgBlur = document.getElementById('fullscreen-bg-blur');
+        const activeSourceBadge = document.getElementById('active-source-badge');
+        const badgeTitle = document.getElementById('badge-title');
+        const osdText = document.getElementById('osd-text');
+        const mediaOsd = document.getElementById('media-osd');
+
+        window.addEventListener('DOMContentLoaded', () => {
+            resizeVisualizerCanvas();
+            window.addEventListener('resize', resizeVisualizerCanvas);
+
+            // Audio node synchronization events
+            audio.addEventListener('timeupdate', syncTimelineProgress);
+            audio.addEventListener('loadedmetadata', () => {
+                timelineTimeTotal.textContent = formatTime(audio.duration);
+            });
+            audio.addEventListener('ended', handlePlaybackFinished);
+
+            // Mapping keyboard hotkeys
+            window.addEventListener('keydown', handleGlobalKeypress);
+
+            // Implementing file dropping interfaces
+            setupDropZones();
+
+            // Run aurora layout animation visualizer
+            requestAnimationFrame(renderVisualizerFrame);
+
+            // Setup initial volume setting without showing percentage feedback trigger
+            updateVolume(80, false); 
+        });
+
+        // Resize background rendering surface
+        function resizeVisualizerCanvas() {
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = window.innerWidth * dpr;
+            canvas.height = window.innerHeight * dpr;
+            ctx.scale(dpr, dpr);
+        }
+
+        // Generates beautiful aesthetic abstract gradients procedurally based on track properties
+        function generateProceduralArtwork(title, artist) {
+            const offscreen = document.createElement('canvas');
+            offscreen.width = 512;
+            offscreen.height = 512;
+            const oCtx = offscreen.getContext('2d');
+
+            // Generate hashes from title/artist to randomize palette
+            let hash = 0;
+            const seedStr = title + artist;
+            for (let i = 0; i < seedStr.length; i++) {
+                hash = seedStr.charCodeAt(i) + ((hash << 5) - hash);
+            }
+
+            // Create beautiful rich gradient backdrops
+            const hue1 = Math.abs(hash % 360);
+            const hue2 = Math.abs((hash * 3) % 360);
+            
+            const gradient = oCtx.createLinearGradient(0, 0, 512, 512);
+            gradient.addColorStop(0, `hsl(${hue1}, 80%, 20%)`);
+            gradient.addColorStop(0.5, `hsl(${(hue1 + 60) % 360}, 60%, 10%)`);
+            gradient.addColorStop(1, `hsl(${hue2}, 90%, 5%)`);
+            
+            oCtx.fillStyle = gradient;
+            oCtx.fillRect(0, 0, 512, 512);
+
+            // Render modern minimal glowing aesthetic ring
+            oCtx.beginPath();
+            oCtx.arc(256, 256, 120, 0, Math.PI * 2);
+            oCtx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+            oCtx.lineWidth = 16;
+            oCtx.stroke();
+
+            // Render a secondary inner neon light flare
+            const rayGradient = oCtx.createRadialGradient(256, 256, 10, 256, 256, 200);
+            rayGradient.addColorStop(0, `hsla(${hue2}, 100%, 65%, 0.45)`);
+            rayGradient.addColorStop(1, 'transparent');
+            oCtx.fillStyle = rayGradient;
+            oCtx.beginPath();
+            oCtx.arc(256, 256, 200, 0, Math.PI * 2);
+            oCtx.fill();
+
+            // Render clean, subtle artistic initials label
+            oCtx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+            oCtx.font = 'bold 80px "Helvetica Neue", Helvetica, Arial, sans-serif';
+            oCtx.textAlign = 'center';
+            oCtx.textBaseline = 'middle';
+            
+            const initials = title.split(' ')
+                .filter(w => w.length > 0)
+                .map(w => w[0].toUpperCase())
+                .slice(0, 2)
+                .join('');
+            
+            oCtx.fillText(initials || 'A', 256, 256);
+
+            return offscreen.toDataURL('image/png');
+        }
+
+        // Uses jsmediatags to parse ID3 metadata tags (singer, album/movie name, genre, year, embedded cover art)
+        function readMetadata(file) {
+            return new Promise((resolve) => {
+                const cleanedTitle = cleanSongName(file.name);
+                const folderArtist = file.webkitRelativePath ? file.webkitRelativePath.split('/')[0] : 'Local Import';
+                const fallbackCover = generateProceduralArtwork(cleanedTitle, folderArtist);
+
+                const fallbackData = {
+                    title: cleanedTitle,
+                    artist: folderArtist,
+                    album: 'Unknown Album',
+                    year: 'N/A',
+                    genre: 'Unknown Genre',
+                    cover: fallbackCover
+                };
+
+                if (typeof jsmediatags === 'undefined') {
+                    resolve(fallbackData);
+                    return;
+                }
+
+                jsmediatags.read(file, {
+                    onSuccess: function(tag) {
+                        const tags = tag.tags;
+                        let coverUrl = fallbackCover;
+
+                        if (tags.picture) {
+                            try {
+                                const { data, format } = tags.picture;
+                                const byteArray = new Uint8Array(data);
+                                const blob = new Blob([byteArray], { type: format });
+                                coverUrl = URL.createObjectURL(blob);
+                            } catch (err) {
+                                console.error("Error building cover art blob:", err);
+                            }
+                        }
+
+                        resolve({
+                            title: tags.title || cleanedTitle,
+                            artist: tags.artist || folderArtist,
+                            album: tags.album || 'Unknown Album',
+                            year: tags.year || 'N/A',
+                            genre: tags.genre || 'Unknown Genre',
+                            cover: coverUrl
+                        });
+                    },
+                    onError: function(error) {
+                        console.warn("jsmediatags failed to parse tags, falling back to clean name:", error);
+                        resolve(fallbackData);
+                    }
+                });
+            });
+        }
+
+        function handleGlobalKeypress(e) {
+            if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'SELECT') {
+                return;
+            }
+
+            const isCtrl = e.ctrlKey || e.metaKey;
+
+            // Spacebar: Play or pause
+            if (e.code === 'Space') {
+                e.preventDefault();
+                togglePlayState();
+                triggerOSD(isPlaying ? 'Play' : 'Pause');
+            }
+
+            // Ctrl + O: Trigger directory folder selection
+            if (isCtrl && e.key.toLowerCase() === 'o') {
+                e.preventDefault();
+                triggerFolderSelect();
+            }
+
+            // Arrow Right: Seek 5 seconds forward OR Skip track if Ctrl is held
+            if (e.code === 'ArrowRight') {
+                e.preventDefault();
+                if (isCtrl) {
+                    playNextTrack();
+                } else {
+                    seekOffset(5);
+                }
+            }
+
+            // Arrow Left: Seek 5 seconds backward OR Prev track if Ctrl is held
+            if (e.code === 'ArrowLeft') {
+                e.preventDefault();
+                if (isCtrl) {
+                    playPreviousTrack();
+                } else {
+                    seekOffset(-5);
+                }
+            }
+
+            // Arrow Up: Increase Volume
+            if (e.code === 'ArrowUp') {
+                e.preventDefault();
+                adjustVolumeStep(0.05);
+            }
+
+            // Arrow Down: Decrease Volume
+            if (e.code === 'ArrowDown') {
+                e.preventDefault();
+                adjustVolumeStep(-0.05);
+            }
+
+            // 'F' key: Fullscreen toggle
+            if (e.key.toLowerCase() === 'f') {
+                e.preventDefault();
+                toggleFullscreen();
+            }
+        }
+
+        function triggerFolderSelect() {
+            document.getElementById('folder-loader').click();
+        }
+
+        function triggerFileSelect() {
+            document.getElementById('file-loader').click();
+        }
+
+        // Asynchronously loads files, parses metadata non-blockingly, and updates playlist
+        async function loadFilesFromSource(e) {
+            const files = Array.from(e.target.files);
+            if (files.length === 0) return;
+
+            // Extract audio tracks only
+            const audioFiles = files.filter(f => f.type.startsWith('audio/') || 
+                /\.(mp3|wav|ogg|m4a|flac|aac)$/i.test(f.name));
+
+            if (audioFiles.length === 0) {
+                triggerOSD("No Audio files found in selection");
+                return;
+            }
+
+            // Slide drawer open so they see the loading progress
+            isDrawerOpen = true;
+            document.getElementById('playlist-drawer').classList.remove('translate-x-full');
+
+            // Clear previous items and show animated loading scanner inside empty state
+            trackList = [];
+            renderPlaylistQueue();
+
+            const emptyState = document.getElementById('queue-empty-state');
+            const spinnerContainer = document.getElementById('loading-spinner-container');
+            const emptyStateTitle = document.getElementById('empty-state-title');
+            const emptyStateDesc = document.getElementById('empty-state-desc');
+
+            spinnerContainer.innerHTML = `
+                <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-netflix-red mx-auto"></div>
+            `;
+            emptyStateTitle.textContent = "Scanning Metadata...";
+            emptyStateDesc.innerHTML = `Analyzing tag details, singers, movie names & art. <br><span id="loading-progress" class="text-netflix-red font-mono font-bold mt-2 inline-block">0 / ${audioFiles.length}</span>`;
+            emptyState.classList.remove('hidden');
+
+            let processedCount = 0;
+
+            // Sequentially scan each audio file using jsmediatags
+            for (let i = 0; i < audioFiles.length; i++) {
+                const file = audioFiles[i];
+                const meta = await readMetadata(file);
+
+                trackList.push({
+                    id: `track-${Date.now()}-${i}`,
+                    title: meta.title,
+                    artist: meta.artist,
+                    album: meta.album,
+                    year: meta.year,
+                    genre: meta.genre,
+                    file: file,
+                    url: URL.createObjectURL(file),
+                    cover: meta.cover
+                });
+
+                processedCount++;
+                const progressIndicator = document.getElementById('loading-progress');
+                if (progressIndicator) {
+                    progressIndicator.textContent = `${processedCount} / ${audioFiles.length}`;
+                }
+
+                // If it is the first loaded track, kickstart playback immediately for supreme responsiveness
+                if (processedCount === 1) {
+                    currentTrackIndex = 0;
+                    activeSourceBadge.classList.remove('opacity-0', '-translate-y-4');
+                    badgeTitle.textContent = trackList[0].artist;
+                    loadAndPlayTrack(0);
+                }
+
+                // Incrementally render playlist items
+                renderPlaylistQueue();
+            }
+
+            // Update details on finished scans
+            document.getElementById('loaded-count-label').textContent = `${trackList.length} tracks loaded`;
+            emptyState.classList.add('hidden');
+        }
+
+        function cleanSongName(filename) {
+            return filename.replace(/\.[^/.]+$/, "").replace(/_/g, " ").replace(/-/g, " ");
+        }
+
+        function renderPlaylistQueue() {
+            const queueContainer = document.getElementById('playlist-queue');
+            
+            // Retain loading or empty state nodes if empty
+            const emptyState = document.getElementById('queue-empty-state');
+            queueContainer.innerHTML = '';
+            queueContainer.appendChild(emptyState);
+
+            if (trackList.length > 0) {
+                emptyState.classList.add('hidden');
+            }
+
+            trackList.forEach((track, index) => {
+                const isSelected = index === currentTrackIndex;
+                const row = document.createElement('div');
+                row.className = `p-3 rounded-xl flex items-center justify-between gap-3 cursor-pointer transition-all border ${
+                    isSelected 
+                        ? 'bg-zinc-900 border-netflix-red' 
+                        : 'bg-black/40 hover:bg-zinc-900/40 border-white/5'
+                }`;
+                row.onclick = () => selectTrackIndex(index);
+
+                row.innerHTML = `
+                    <div class="flex items-center gap-3 w-10/12 pointer-events-none">
+                        <!-- Thumbnail Artwork with bounce indicators -->
+                        <div class="w-12 h-12 bg-zinc-800 rounded-lg relative overflow-hidden flex-shrink-0 border border-white/5 shadow-md">
+                            <img src="${track.cover}" alt="track-art" class="w-full h-full object-cover">
+                            ${isSelected && isPlaying 
+                                ? `<div class="absolute inset-0 bg-black/60 flex items-center justify-center">
+                                     <span class="flex items-center gap-0.5">
+                                         <span class="w-0.75 h-3 bg-netflix-red animate-bounce rounded-full"></span>
+                                         <span class="w-0.75 h-4.5 bg-netflix-red animate-bounce rounded-full" style="animation-delay: 0.15s"></span>
+                                         <span class="w-0.75 h-2.5 bg-netflix-red animate-bounce rounded-full" style="animation-delay: 0.3s"></span>
+                                     </span>
+                                   </div>` 
+                                : ''
+                            }
+                        </div>
+                        <div class="truncate flex-1">
+                            <h4 class="text-xs font-bold text-white truncate">${track.title}</h4>
+                            <p class="text-[10px] text-zinc-500 truncate mt-0.5">${track.artist}</p>
+                        </div>
+                    </div>
+                    <div class="text-[10px] font-mono text-zinc-500">
+                        TR ${index + 1}
+                    </div>
+                `;
+                queueContainer.appendChild(row);
+            });
+        }
+
+        // Loads and configures parsed ID3 tags in the central display area
+        function loadAndPlayTrack(index) {
+            if (index < 0 || index >= trackList.length) return;
+            currentTrackIndex = index;
+            const track = trackList[index];
+
+            // Apply source stream url
+            audio.src = track.url;
+            
+            // Adjust central album art backdrop preview
+            centralArtPreview.classList.remove('hidden');
+            artBgLayer.style.backgroundImage = `url('${track.cover}')`;
+
+            // Apply to full screen blurred background element
+            fullscreenBgBlur.style.backgroundImage = `url('${track.cover}')`;
+
+            // Adjust textual headings mirroring image_cc7a3a.png styling
+            mainStatusHeader.textContent = track.title;
+            mainStatusHeader.className = "text-white text-4xl md:text-5xl font-extrabold tracking-tight mb-2 max-w-full leading-tight pointer-events-auto";
+            
+            mainStatusDesc.textContent = "Local Audio Stream. Use Arrow keys to seek, control volume, or spacebar to play.";
+            mainStatusDesc.className = "text-zinc-400 text-xs md:text-sm max-w-xl leading-relaxed mt-1 pointer-events-auto";
+
+            // Populate specific parsed metadata details
+            document.getElementById('meta-singer').textContent = track.artist || "Unknown Artist";
+            document.getElementById('meta-album').textContent = track.album || "Unknown Album";
+            document.getElementById('meta-genre').textContent = track.genre || "Unknown Genre";
+            document.getElementById('meta-year').textContent = track.year || "N/A";
+
+            // Transitions the ID3 Metadata Panel in
+            const metaGrid = document.getElementById('meta-details-grid');
+            metaGrid.classList.remove('hidden');
+            setTimeout(() => {
+                metaGrid.classList.remove('opacity-0', 'translate-y-4');
+            }, 50);
+
+            // Initialize analyzer setups
+            setupWebAudioAPI();
+            playAudio();
+            renderPlaylistQueue();
+        }
+
+        function setupWebAudioAPI() {
+            if (audioCtx) return;
+
+            try {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                analyserNode = audioCtx.createAnalyser();
+                analyserNode.fftSize = 256;
+
+                audioSourceNode = audioCtx.createMediaElementSource(audio);
+                audioSourceNode.connect(analyserNode);
+                analyserNode.connect(audioCtx.destination);
+            } catch (err) {
+                console.warn("Unable to configure Web Audio Analyser node map:", err);
+            }
+        }
+
+        function playAudio() {
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            audio.play().then(() => {
+                isPlaying = true;
+                masterPlayIcon.innerHTML = `<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>`;
+            }).catch(e => {
+                console.log("Audio playback deferred pending interaction: ", e);
+            });
+        }
+
+        function pauseAudio() {
+            audio.pause();
+            isPlaying = false;
+            masterPlayIcon.innerHTML = `<path d="M8 5v14l11-7z"/>`;
+        }
+
+        function togglePlayState() {
+            if (trackList.length === 0) {
+                triggerFolderSelect();
+                return;
+            }
+            if (isPlaying) {
+                pauseAudio();
+            } else {
+                playAudio();
+            }
+            renderPlaylistQueue();
+        }
+
+        function selectTrackIndex(index) {
+            loadAndPlayTrack(index);
+        }
+
+        function playNextTrack() {
+            if (trackList.length === 0) return;
+            let nextIndex = (currentTrackIndex + 1) % trackList.length;
+            selectTrackIndex(nextIndex);
+            triggerOSD("Skipping: " + trackList[nextIndex].title);
+        }
+
+        function playPreviousTrack() {
+            if (trackList.length === 0) return;
+            let prevIndex = (currentTrackIndex - 1 + trackList.length) % trackList.length;
+            selectTrackIndex(prevIndex);
+            triggerOSD("Previous: " + trackList[prevIndex].title);
+        }
+
+        function handlePlaybackFinished() {
+            if (currentTrackIndex + 1 < trackList.length) {
+                selectTrackIndex(currentTrackIndex + 1);
+            } else {
+                pauseAudio();
+            }
+        }
+
+        function seekOffset(seconds) {
+            if (trackList.length === 0) return;
+            audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + seconds));
+            triggerOSD(`${seconds > 0 ? 'Forward' : 'Rewind'} ${Math.abs(seconds)}s`);
+        }
+
+        function seekAudio(e) {
+            if (trackList.length === 0) return;
+            const bar = document.getElementById('timeline-bar-bg');
+            const rect = bar.getBoundingClientRect();
+            const pos = (e.clientX - rect.left) / rect.width;
+            audio.currentTime = pos * audio.duration;
+        }
+
+        // Synchronize seeker and timeline elements
+        function syncTimelineProgress() {
+            if (!audio.duration) return;
+            const pct = (audio.currentTime / audio.duration) * 100;
+            timelineProgress.style.width = `${pct}%`;
+            timelineScrubber.style.left = `${pct}%`;
+            timelineTimeCurrent.textContent = formatTime(audio.currentTime);
+        }
+
+        function updateVolume(val, triggerFeedback = true) {
+            volumeLevel = val / 100;
+            audio.volume = volumeLevel;
+            document.getElementById('volume-val-tooltip').textContent = `${val}%`;
+
+            // Calculate active stroke boundary offset based on circumference
+            const radialIndicator = document.getElementById('volume-radial-indicator');
+            if (radialIndicator) {
+                const circumference = 282.7; // 2 * PI * r (45)
+                const offset = circumference - (volumeLevel * circumference);
+                radialIndicator.style.strokeDashoffset = offset;
+                
+                // Color alert shift when near maximum volume or muted
+                if (volumeLevel === 0) {
+                    radialIndicator.setAttribute('stroke', '#52525b'); // Zinc mute gray
+                } else {
+                    radialIndicator.setAttribute('stroke', '#E50914'); // Netflix crimson
+                }
+            }
+
+            // Adjust volume icon state dynamically based on level
+            const volIcon = document.getElementById('volume-icon');
+            if (volIcon) {
+                if (volumeLevel === 0) {
+                    volIcon.innerHTML = `
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+                    `;
+                } else {
+                    volIcon.innerHTML = `
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                    `;
+                }
+            }
+
+            // Perform premium inline volume blurring percentage feedback inside circle
+            if (triggerFeedback) {
+                const innerContent = document.getElementById('volume-inner-content');
+                const percentageText = document.getElementById('volume-percentage-text');
+
+                percentageText.textContent = `${val}%`;
+
+                // Show percentage layout, hide standard icon, apply heavy blur/darkening
+                volIcon.classList.add('opacity-0', 'scale-75');
+                percentageText.classList.remove('opacity-0');
+                percentageText.classList.add('opacity-100');
+                innerContent.classList.add('backdrop-blur-md', 'bg-black/70');
+
+                // Clear running reset timeouts
+                if (volumeFeedbackTimeout) clearTimeout(volumeFeedbackTimeout);
+
+                // Revert to pure speaker styling after brief inactivity
+                volumeFeedbackTimeout = setTimeout(() => {
+                    volIcon.classList.remove('opacity-0', 'scale-75');
+                    percentageText.classList.add('opacity-0');
+                    percentageText.classList.remove('opacity-100');
+                    innerContent.classList.remove('backdrop-blur-md', 'bg-black/70');
+                }, 1200);
+            }
+        }
+
+        function adjustVolumeStep(delta) {
+            const nextVol = Math.max(0, Math.min(1, volumeLevel + delta));
+            const roundedPercentage = Math.round(nextVol * 100);
+            updateVolume(roundedPercentage, true);
+            document.getElementById('volume-range').value = roundedPercentage;
+        }
+
+        function toggleMuteState() {
+            isMuted = !isMuted;
+            audio.muted = isMuted;
+            const radialIndicator = document.getElementById('volume-radial-indicator');
+            
+            if (isMuted) {
+                document.getElementById('volume-icon').innerHTML = `
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+                `;
+                if (radialIndicator) {
+                    radialIndicator.style.strokeDashoffset = 282.7; // Completely empty tracking
+                }
+                triggerOSD("Mute");
+            } else {
+                updateVolume(Math.round(volumeLevel * 100), true);
+                triggerOSD("Unmute");
+            }
+        }
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().then(() => {
+                    triggerOSD("Fullscreen Enabled");
+                }).catch(err => {
+                    console.warn(`Fullscreen error: ${err.message}`);
+                });
+            } else {
+                document.exitFullscreen().then(() => {
+                    triggerOSD("Fullscreen Disabled");
+                });
+            }
+        }
+
+        // Time mapping helper
+        function formatTime(secs) {
+            if (isNaN(secs) || secs < 0) return "0:00";
+            const m = Math.floor(secs / 60);
+            const s = Math.floor(secs % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+        }
+
+        let osdTimeout = null;
+        function triggerOSD(text) {
+            osdText.textContent = text;
+            mediaOsd.classList.remove('opacity-0', 'scale-75');
+            mediaOsd.classList.add('opacity-100', 'scale-100');
+
+            if (osdTimeout) clearTimeout(osdTimeout);
+            osdTimeout = setTimeout(() => {
+                mediaOsd.classList.add('opacity-0', 'scale-75');
+                mediaOsd.classList.remove('opacity-100', 'scale-100');
+            }, 1200);
+        }
+
+        function togglePlaylistDrawer() {
+            isDrawerOpen = !isDrawerOpen;
+            const drawer = document.getElementById('playlist-drawer');
+            if (isDrawerOpen) {
+                drawer.classList.remove('translate-x-full');
+            } else {
+                drawer.classList.add('translate-x-full');
+            }
+        }
+
+        function setupDropZones() {
+            window.addEventListener('dragenter', (e) => {
+                e.preventDefault();
+            });
+
+            window.addEventListener('dragover', (e) => {
+                e.preventDefault();
+            });
+
+            window.addEventListener('drop', (e) => {
+                e.preventDefault();
+                const files = e.dataTransfer.files;
+                if (files.length > 0) {
+                    const mockEvent = { target: { files: files } };
+                    loadFilesFromSource(mockEvent);
+                }
+            });
+        }
+
+        /* ==========================================================================
+           2D CANVAS INTELLIGENT AUDIO VISUALIZER
+           ========================================================================== */
+
+        const particlePool = Array.from({ length: 45 }, () => ({
+            x: Math.random() * window.innerWidth,
+            y: Math.random() * window.innerHeight,
+            size: Math.random() * 2 + 0.8,
+            speed: Math.random() * 0.3 + 0.1
+        }));
+
+        function renderVisualizerFrame() {
+            requestAnimationFrame(renderVisualizerFrame);
+
+            const w = canvas.width / (window.devicePixelRatio || 1);
+            const h = canvas.height / (window.devicePixelRatio || 1);
+
+            // True deep cinema trails overlay
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+            ctx.fillRect(0, 0, w, h);
+
+            let bufferLength = 128;
+            let dataArray = new Uint8Array(bufferLength);
+
+            if (isPlaying && analyserNode) {
+                analyserNode.getByteFrequencyData(dataArray);
+            } else {
+                // Symmetrical baseline simulated waves
+                const time = Date.now() * 0.0012;
+                for (let i = 0; i < bufferLength; i++) {
+                    dataArray[i] = Math.max(0, 8 + Math.sin(i * 0.08 + time) * 14 + Math.cos(i * 0.04 - time) * 6);
+                }
+            }
+
+            // Draw sound-responsive stars floating upwards
+            ctx.fillStyle = 'rgba(229, 9, 20, 0.28)';
+            particlePool.forEach(p => {
+                p.y -= p.speed;
+                if (p.y < 0) {
+                    p.y = h;
+                    p.x = Math.random() * w;
+                }
+                const amp = dataArray[4] / 255;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size * (1 + amp * 3), 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Draw glowing cinematic soundwave curves at the bottom
+            ctx.beginPath();
+            ctx.lineWidth = 3;
+            
+            const waveGrad = ctx.createLinearGradient(0, 0, w, 0);
+            waveGrad.addColorStop(0, '#000000');
+            waveGrad.addColorStop(0.2, '#E50914');
+            waveGrad.addColorStop(0.5, '#ffffff'); // cinematic highlight
+            waveGrad.addColorStop(0.8, '#E50914');
+            waveGrad.addColorStop(1, '#000000');
+            ctx.strokeStyle = waveGrad;
+
+            let sliceWidth = w / bufferLength;
+            let x = 0;
+
+            for (let i = 0; i < bufferLength; i++) {
+                const percent = dataArray[i] / 255;
+                const y = h - (percent * h * 0.28) - 120;
+
+                if (i === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+                x += sliceWidth;
+            }
+            ctx.stroke();
+        }
+
+    </script>
+</body>
+</html>
